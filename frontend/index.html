@@ -2650,6 +2650,7 @@ function renderVehicleDetail(){
         </div>
       </div>
       <div class="ds-field" style="grid-column:1/-1"><div class="ds-field-label">Fahrgestellnummer (FIN)</div><div class="ds-field-val" style="font-family:var(--font-mono);letter-spacing:0.06em">${v.vin||'—'}</div></div>
+      ${v.trackerImei?`<div class="ds-field" style="grid-column:1/-1"><div class="ds-field-label">GPS-Tracker (IMEI)</div><div class="ds-field-val" style="font-family:var(--font-mono);letter-spacing:0.06em">${escHtml(v.trackerImei)}</div></div>`:''}
     </div>
     ${editBtn}`;
   }
@@ -2707,6 +2708,7 @@ function openModal(type,id=''){
       <div class="form-row"><div class="form-group"><label class="form-label">Reifengröße VL</label><input class="form-input" id="v-sizefl" placeholder="z.B. 235/65 R16C"></div><div class="form-group"><label class="form-label">Reifengröße VR</label><input class="form-input" id="v-sizefr" placeholder="z.B. 235/65 R16C"></div></div>
       <div class="form-row"><div class="form-group"><label class="form-label">Reifengröße HL</label><input class="form-input" id="v-sizerl" placeholder="z.B. 235/65 R16C"></div><div class="form-group"><label class="form-label">Reifengröße HR</label><input class="form-input" id="v-sizerr" placeholder="z.B. 235/65 R16C"></div></div>
       <div class="form-group"><label class="form-label">Fahrgestellnummer (FIN) — optional</label><input class="form-input" id="v-vin" placeholder="z.B. WDB9066331S123456" style="font-family:var(--font-mono)"></div>
+      ${isAdmin()?'<div class="form-group"><label class="form-label">GPS-Tracker IMEI — optional</label><input class="form-input" id="v-imei" inputmode="numeric" placeholder="z.B. 869469081561422" style="font-family:var(--font-mono)"></div>':''}
       <div style="font-size:10px;font-weight:500;color:var(--text3);text-transform:uppercase;letter-spacing:.07em;margin:12px 0 7px">Fälligkeitstermine</div>
       <div class="form-row"><div class="form-group"><label class="form-label">Nächster Service</label><input class="form-input" id="v-service" type="date"></div><div class="form-group"><label class="form-label">TÜV</label><input class="form-input" id="v-tuev" type="date"></div></div>
       <div class="form-row"><div class="form-group"><label class="form-label">Reifenservice</label><input class="form-input" id="v-tiredate" type="date"></div><div class="form-group"><label class="form-label">Aufbereitung</label><input class="form-input" id="v-detail" type="date"></div></div>
@@ -2736,6 +2738,7 @@ function openModal(type,id=''){
       <div class="form-row"><div class="form-group"><label class="form-label">Reifengröße VL</label><input class="form-input" id="ve-sizefl" placeholder="z.B. 235/65 R16C" value="${(v.tireSizes&&v.tireSizes.fl)||''}"></div><div class="form-group"><label class="form-label">Reifengröße VR</label><input class="form-input" id="ve-sizefr" placeholder="z.B. 235/65 R16C" value="${(v.tireSizes&&v.tireSizes.fr)||''}"></div></div>
       <div class="form-row"><div class="form-group"><label class="form-label">Reifengröße HL</label><input class="form-input" id="ve-sizerl" placeholder="z.B. 235/65 R16C" value="${(v.tireSizes&&v.tireSizes.rl)||''}"></div><div class="form-group"><label class="form-label">Reifengröße HR</label><input class="form-input" id="ve-sizerr" placeholder="z.B. 235/65 R16C" value="${(v.tireSizes&&v.tireSizes.rr)||''}"></div></div>
       <div class="form-group"><label class="form-label">Fahrgestellnummer (FIN)</label><input class="form-input" id="ve-vin" placeholder="z.B. WDB9066331S123456" value="${v.vin||''}" style="font-family:var(--font-mono)"></div>
+      ${isAdmin()?`<div class="form-group"><label class="form-label">GPS-Tracker IMEI</label><input class="form-input" id="ve-imei" inputmode="numeric" placeholder="z.B. 869469081561422" value="${escHtml(v.trackerImei||'')}" style="font-family:var(--font-mono)"></div>`:''}
       <div class="form-group"><label class="form-label">Zugewiesener Fahrer</label><select class="form-input" id="ve-driver"><option value="">— Kein Fahrer —</option>${driverOpts}</select></div>
       <div class="modal-actions"><button class="btn btn-outline" onclick="closeModal()">Abbrechen</button><button class="btn btn-gold" onclick="saveEditVehicle('${id}')"><i class="ti ti-check" aria-hidden="true"></i> Speichern</button></div></div>`;
   } else if(type==='availability'){
@@ -3109,6 +3112,12 @@ async function saveVehicle(cid){
     tire_size_rr:document.getElementById('v-sizerr').value.trim(),
     detailing_date:document.getElementById('v-detail').value||null,
     damages:[]};
+  const imeiEl=document.getElementById('v-imei');
+  if(imeiEl&&imeiEl.value.trim()){
+    const imei=imeiEl.value.replace(/\s+/g,'');
+    if(!/^\d{8,20}$/.test(imei))return alert('Tracker-IMEI darf nur Ziffern enthalten');
+    payload.tracker_imei=imei;
+  }
   const res=await api('/api/vehicles?company_id='+cid,{method:'POST',body:JSON.stringify(payload)});
   if(res&&res.ok){const saved=await res.json();saved.damages=saved.damages||[];state.vehicles.push(saved);}
   closeModal();renderMain();
@@ -3139,8 +3148,16 @@ async function saveEditVehicle(vid){
     detailing_date:v.detailing.date,
     leasing_km_rest:besitzart==='Leasing'?parseInt(document.getElementById('ve-kmrest').value)||null:null,
     driver_id,gruppe:v.gruppe||'Ohne Zuordnung'};
+  const imeiEl=document.getElementById('ve-imei');
+  if(imeiEl){
+    const imei=imeiEl.value.replace(/\s+/g,'');
+    if(imei&&!/^\d{8,20}$/.test(imei))return alert('Tracker-IMEI darf nur Ziffern enthalten');
+    body.tracker_imei=imei;
+  }
   const res=await api('/api/vehicles/'+vid+'?company_id='+v.cid,{method:'PUT',body:JSON.stringify(body)});
+  if(res&&!res.ok){const e=await res.json().catch(()=>({}));return alert(e.error||'Speichern fehlgeschlagen');}
   if(res&&res.ok){
+    if(imeiEl)v.trackerImei=body.tracker_imei||null;
     v.make=body.make;v.model=body.model;v.plate=body.plate;v.year=body.year;v.km=body.km;
     v.vin=body.vin;v.besitzart=body.besitzart;v.fuel=body.fuel;
     v.tires={...v.tires,type:tires_type};
@@ -3268,282 +3285,380 @@ function closeVehicleFleetModal(){
   _fleetBaseVehicles=null;
 }
 
-// ===== LIVEDATEN MODAL =====
+// ===== LIVEDATEN (Traqcare GPS) =====
 let _liveInterval = null;
-let _gpLiveData = null;
 let _gpLiveCid = null;
+let _ldMap = null;
+let _ldMarkers = {};
+let _ldData = [];
+let _ldSelected = null;
+let _ldFitted = false;
+let _leafletPromise = null;
 
-function openLivedatenModal(cid) {
+const LD_STATUS = {
+  driving: { c: '#22a849', l: 'F\u00e4hrt' },
+  idle:    { c: '#E8A800', l: 'Leerlauf' },
+  stopped: { c: '#C9A84C', l: 'Steht' },
+  offline: { c: '#9A9A9A', l: 'Offline' },
+  none:    { c: '#C8C8C8', l: 'Keine Daten' }
+};
+
+function ensureLeaflet() {
+  if (window.L && window.L.map) return Promise.resolve();
+  if (_leafletPromise) return _leafletPromise;
+  _leafletPromise = new Promise((resolve, reject) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+    s.onload = () => resolve();
+    s.onerror = () => { _leafletPromise = null; reject(new Error('Karte konnte nicht geladen werden')); };
+    document.head.appendChild(s);
+  });
+  return _leafletPromise;
+}
+
+function _ldInjectStyle() {
+  if (document.getElementById('ld-style')) return;
+  const st = document.createElement('style');
+  st.id = 'ld-style';
+  st.textContent = `
+.ld-box{background:#FFF;border-radius:12px;width:92vw;height:90vh;max-width:1440px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 56px rgba(0,0,0,.35)}
+.ld-head{padding:12px 16px 12px 20px;border-bottom:1px solid #E0E0E0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0;background:#FAFAFA}
+.ld-title{font-size:16px;font-weight:600;color:#1A1A1A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ld-badge{font-size:10px;border-radius:20px;padding:3px 10px;display:inline-flex;align-items:center;gap:5px;font-weight:600;letter-spacing:.04em;white-space:nowrap;border:1px solid}
+.ld-updated{font-size:11px;color:#888;white-space:nowrap}
+.ld-iconbtn{background:none;border:1px solid transparent;cursor:pointer;color:#777;width:34px;height:34px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-family:var(--font-sans)}
+.ld-iconbtn:hover{background:#F0F0F0;color:#222}
+.ld-iconbtn.spin svg{animation:ldSpin .8s linear infinite}
+@keyframes ldSpin{to{transform:rotate(360deg)}}
+.ld-mapwrap{flex:0 0 58%;position:relative;border-bottom:2px solid #E0E0E0;background:#EBECEF}
+#ld-map{position:absolute;inset:0}
+.ld-ov{position:absolute;z-index:1001;background:rgba(255,255,255,.94);border:1px solid #D8D8D8;border-radius:7px;box-shadow:0 1px 4px rgba(0,0,0,.1);font-family:var(--font-sans)}
+.ld-legend{bottom:10px;left:12px;padding:6px 12px;display:flex;gap:12px;font-size:10px;color:#444;flex-wrap:wrap}
+.ld-legend span{display:flex;align-items:center;gap:5px}
+.ld-legend i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.ld-reset{top:10px;left:12px;padding:6px 12px;font-size:11px;color:#555;cursor:pointer;display:flex;align-items:center;gap:6px}
+.ld-reset.active{background:#C9A84C;color:#FFF;border-color:#B8963C}
+.ld-banner{top:50%;left:50%;transform:translate(-50%,-50%);max-width:min(440px,86%);padding:14px 18px;font-size:13px;line-height:1.5;color:#333;text-align:center}
+.ld-list{flex:1;overflow-y:auto}
+.ld-row{display:grid;grid-template-columns:10px minmax(140px,1.1fr) 96px 84px minmax(180px,2.2fr) 120px;gap:12px;align-items:center;padding:10px 16px;border-bottom:.5px solid #F0F0F0;cursor:pointer;font-size:12px;color:#333}
+.ld-row:hover{background:#F8F8F8}
+.ld-row.sel{background:#FFFBF0;box-shadow:inset 4px 0 0 #C9A84C}
+.ld-row.muted{cursor:default;color:#999}
+.ld-row.head{position:sticky;top:0;z-index:1;background:#F8F8F8;cursor:default;font-size:10px;font-weight:600;color:#999;text-transform:uppercase;letter-spacing:.06em;padding:7px 16px;border-bottom:1px solid #E8E8E8}
+.ld-dot-s{width:10px;height:10px;border-radius:50%}
+.ld-plate-t{font-weight:600;color:#1A1A1A;font-family:var(--font-mono)}
+.ld-model{font-size:10px;color:#888;margin-top:1px}
+.ld-pill{font-size:11px;font-weight:600;border-radius:20px;padding:2px 9px;white-space:nowrap}
+.ld-dim{color:#BBB}
+.ld-c-addr{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ld-c-time{font-size:11px;color:#666}
+.ld-ign{font-size:10px;color:#AAA}
+.ld-ign.on{color:#22a849;font-weight:500}
+.ld-empty{padding:28px;text-align:center;color:#999;font-size:13px}
+.ld-mk-wrap{background:none;border:none}
+.ld-dot{position:absolute;left:0;top:0;width:16px;height:16px;border-radius:50%;border:2.5px solid #FFF;box-shadow:0 1px 4px rgba(0,0,0,.4);box-sizing:border-box;transition:transform .15s}
+.ld-dot.sel{transform:scale(1.4)}
+.ld-ring{position:absolute;left:-6px;top:-6px;width:28px;height:28px;border-radius:50%;border:2px solid;box-sizing:border-box;animation:ldRing 2s ease-out infinite}
+@keyframes ldRing{0%{transform:scale(.55);opacity:.7}100%{transform:scale(1.4);opacity:0}}
+.ld-plate{position:absolute;left:21px;top:-1px;white-space:nowrap;background:rgba(0,0,0,.78);color:#FFF;font:600 10px/1.4 'JetBrains Mono',monospace;padding:1px 6px;border-radius:4px}
+.ld-pop{font-family:var(--font-sans);font-size:12px;color:#333;min-width:200px}
+.ld-pop-plate{font-weight:700;font-family:var(--font-mono);font-size:13px;color:#1A1A1A}
+.ld-pop-model{font-size:11px;color:#888;margin-bottom:8px}
+.ld-pop-row{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-top:.5px solid #F0F0F0}
+.ld-pop-row span:first-child{color:#888}
+.ld-pop a{display:inline-block;margin-top:8px;color:#B8963C;font-weight:600;text-decoration:none}
+@media (max-width:768px){
+  .ld-box{width:100vw;height:100dvh;max-width:100vw;border-radius:0}
+  .ld-mapwrap{flex-basis:50%}
+  .ld-updated{display:none}
+  .ld-row{grid-template-columns:10px 1fr auto;row-gap:4px;column-gap:10px}
+  .ld-row.head{display:none}
+  .ld-row .ld-c-speed{grid-column:3;grid-row:2}
+  .ld-row .ld-c-addr{grid-column:2/3;grid-row:2;white-space:normal}
+  .ld-row .ld-c-time{grid-column:2/-1;grid-row:3}
+  .ld-legend{gap:8px;font-size:9px;padding:5px 9px}
+}`;
+  document.head.appendChild(st);
+}
+
+function _ldRel(iso) {
+  const t = new Date(iso).getTime();
+  if (!isFinite(t)) return '';
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return 'gerade eben';
+  const m = Math.round(s / 60);
+  if (m < 60) return 'vor ' + m + ' Min.';
+  const h = Math.round(m / 60);
+  if (h < 48) return 'vor ' + h + ' Std.';
+  return new Date(t).toLocaleDateString('de-DE');
+}
+function _ldAbs(iso) { const d = new Date(iso); return isNaN(d.getTime()) ? '' : d.toLocaleString('de-DE'); }
+
+function _ldBanner(html) {
+  const el = document.getElementById('ld-banner');
+  if (!el) return;
+  el.style.display = html ? '' : 'none';
+  el.innerHTML = html || '';
+}
+
+function _ldSetBadge(kind) {
+  const el = document.getElementById('ld-badge');
+  if (!el) return;
+  const k = {
+    live:  ['#E8F5E9', '#2A7A4A', '#B8DFC5', 'LIVE', true],
+    off:   ['#F3F3F3', '#888',    '#DDD',    'NICHT VERBUNDEN', false],
+    error: ['#FFE8E8', '#CC2222', '#F5BBBB', 'FEHLER', false],
+    load:  ['#F3F3F3', '#888',    '#DDD',    'L\u00c4DT', false]
+  }[kind] || ['#F3F3F3', '#888', '#DDD', '', false];
+  el.style.background = k[0]; el.style.color = k[1]; el.style.borderColor = k[2];
+  el.innerHTML = (k[4] ? '<span class="ld-pulse-dot" style="width:6px;height:6px;border-radius:50%;background:' + k[1] + ';display:inline-block"></span>' : '') + k[3];
+}
+
+async function openLivedatenModal(cid) {
   const company = state.companies.find(c => c.id === cid);
   if (!company) return;
-  const vehicles = state.vehicles.filter(v => v.cid === cid);
-  _gpLiveCid = cid;
-  if (_liveInterval) { clearInterval(_liveInterval); _liveInterval = null; }
-  document.getElementById('ld-modal-ol')?.remove();
-
-  function seededRng(seed) {
-    let s = seed >>> 0;
-    return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-  }
-
-  _gpLiveData = {};
-  const statuses = ['driving','driving','driving','driving','idle','pause','problem','offline'];
-  vehicles.forEach((v, i) => {
-    const seed = v.id.split('').reduce((a, c) => a + c.charCodeAt(0) * (i * 13 + 7), 0);
-    const rng = seededRng(seed);
-    const status = statuses[Math.floor(rng() * statuses.length)];
-    const isDriving = status === 'driving';
-    const x = 30 + rng() * 740, y = 25 + rng() * 350;
-    _gpLiveData[v.id] = {
-      x, y, status,
-      fuel: Math.round(8 + rng() * 87),
-      speed: isDriving ? Math.round(22 + rng() * 88) : 0,
-      doors: { fahrer: rng() > 0.91, beifahrer: rng() > 0.96, heck: rng() > 0.93, schiebe: rng() > 0.97 },
-      ignition: isDriving || rng() > 0.42,
-      dx: isDriving ? (rng() * 2 - 1) * 0.9 : 0,
-      dy: isDriving ? (rng() * 2 - 1) * 0.6 : 0,
-      trail: [],
-      selected: false,
-    };
-    if (isDriving) {
-      const d = _gpLiveData[v.id];
-      let rx = x, ry = y;
-      for (let j = 0; j < 10; j++) {
-        d.trail.unshift({ x: rx, y: ry });
-        rx = Math.max(15, Math.min(785, rx - d.dx * 14 + (rng()-0.5)*12));
-        ry = Math.max(15, Math.min(385, ry - d.dy * 14 + (rng()-0.5)*9));
-      }
-    }
-  });
+  closeLivedatenModal();
+  _gpLiveCid = cid; _ldSelected = null; _ldFitted = false; _ldMarkers = {}; _ldData = [];
+  _ldInjectStyle();
 
   const ol = document.createElement('div');
   ol.id = 'ld-modal-ol';
   ol.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;z-index:700';
-  ol.innerHTML = `<div style="background:#FFF;border-radius:12px;width:92vw;height:90vh;max-width:1440px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 56px rgba(0,0,0,.35)">
-    <div style="padding:13px 20px;border-bottom:1px solid #E0E0E0;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;background:#FAFAFA">
-      <div style="display:flex;align-items:center;gap:10px">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C9A84C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="2"/><path d="M12 11v9"/><path d="M9 20h6"/><path d="M6.5 5.5a7 7 0 0 0 0 7"/><path d="M17.5 5.5a7 7 0 0 1 0 7"/><path d="M4 3.5a10.5 10.5 0 0 0 0 11"/><path d="M20 3.5a10.5 10.5 0 0 1 0 11"/></svg>
-        <span style="font-size:16px;font-weight:600;color:#1A1A1A">Livedaten — Flotten\xfcbersicht</span>
-        <span style="font-size:10px;background:#E8F5E9;color:#2A7A4A;border:1px solid #B8DFC5;border-radius:20px;padding:3px 10px;display:inline-flex;align-items:center;gap:5px;font-weight:600;letter-spacing:.04em"><span class="ld-pulse-dot" style="width:6px;height:6px;border-radius:50%;background:#2A7A4A;display:inline-block"></span>LIVE — DEMO</span>
+  ol.innerHTML = `<div class="ld-box">
+    <div class="ld-head">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#C9A84C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0" aria-hidden="true"><path d="M12 21s-6-5.33-6-11a6 6 0 1 1 12 0c0 5.67-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>
+        <span class="ld-title">Livedaten \u2014 ${escHtml(company.name || '')}</span>
+        <span id="ld-badge" class="ld-badge"></span>
       </div>
-      <button onclick="closeLivedatenModal()" style="background:none;border:none;cursor:pointer;font-size:24px;color:#999;padding:0 8px;border-radius:5px;line-height:1;font-family:var(--font-sans)" onmouseenter="this.style.color='#333'" onmouseleave="this.style.color='#999'">\xd7</button>
-    </div>
-    <div style="flex:1;display:flex;flex-direction:column;overflow:hidden">
-      <div style="flex:0 0 58%;position:relative;overflow:hidden;border-bottom:2px solid #E0E0E0">
-        <svg id="ld-map-svg" viewBox="0 0 800 400" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style="display:block">${_buildCityMapSVG()}<g id="ld-routes"></g><g id="ld-markers"></g></svg>
-        <div id="ld-reset-btn" onclick="ldResetSelection()" style="position:absolute;top:10px;left:12px;background:rgba(255,255,255,.88);border:1px solid #D8D8D8;border-radius:7px;padding:5px 12px;font-size:10px;color:#777;cursor:pointer;display:flex;align-items:center;gap:6px;box-shadow:0 1px 4px rgba(0,0,0,.08);user-select:none;font-family:var(--font-sans);transition:background .18s,color .18s,border-color .18s,opacity .18s;opacity:0.55" onmouseenter="this.style.boxShadow='0 2px 8px rgba(0,0,0,.14)';this.style.opacity='1'" onmouseleave="this.style.boxShadow='0 1px 4px rgba(0,0,0,.08)'"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg> Alle Fahrzeuge</div>
-        <div style="position:absolute;bottom:10px;left:12px;background:rgba(255,255,255,.93);border:1px solid #D8D8D8;border-radius:7px;padding:6px 13px;display:flex;gap:14px;font-size:10px;color:#444;box-shadow:0 1px 4px rgba(0,0,0,.1)">
-          <span style="display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#22a849;display:inline-block"></span>F\xe4hrt</span>
-          <span style="display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#E8A800;display:inline-block"></span>Steht / Pause</span>
-          <span style="display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#CC2222;display:inline-block"></span>Problem</span>
-          <span style="display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:#AAAAAA;display:inline-block"></span>Offline</span>
-        </div>
-        <div style="position:absolute;top:10px;right:12px;background:rgba(255,255,255,.88);border:1px solid #D8D8D8;border-radius:7px;padding:5px 10px;font-size:10px;color:#666">📍 Frankfurt am Main (Demo)</div>
-      </div>
-      <div style="flex:1;overflow-y:auto">
-        <div id="ld-vehicle-list"></div>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+        <span id="ld-updated" class="ld-updated"></span>
+        <button id="ld-refresh-btn" class="ld-iconbtn" title="Aktualisieren" onclick="ldRefresh(true)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg></button>
+        <button class="ld-iconbtn" title="Schlie\u00dfen" onclick="closeLivedatenModal()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
     </div>
+    <div class="ld-mapwrap">
+      <div id="ld-map"></div>
+      <div id="ld-reset-btn" class="ld-ov ld-reset" onclick="ldResetSelection()"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg> Alle Fahrzeuge</div>
+      <div class="ld-ov ld-legend">${['driving','idle','stopped','offline'].map(s => '<span><i style="background:' + LD_STATUS[s].c + '"></i>' + LD_STATUS[s].l + '</span>').join('')}</div>
+      <div id="ld-banner" class="ld-ov ld-banner" style="display:none"></div>
+    </div>
+    <div class="ld-list" id="ld-vehicle-list"><div class="ld-empty">Livedaten werden geladen \u2026</div></div>
   </div>`;
   ol.addEventListener('click', e => { if (e.target === ol) closeLivedatenModal(); });
   document.body.appendChild(ol);
+  _ldSetBadge('load');
 
-  _renderLiveMarkers(vehicles);
-  _renderLiveList(vehicles);
+  try { await ensureLeaflet(); } catch (e) { _ldBanner('Karte konnte nicht geladen werden. Bitte Seite neu laden.'); }
+  if (_gpLiveCid !== cid || !document.getElementById('ld-map')) return;
+  if (window.L) {
+    _ldMap = L.map('ld-map', { zoomControl: false }).setView([50.05, 8.55], 10);
+    L.control.zoom({ position: 'bottomright' }).addTo(_ldMap);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      subdomains: 'abcd',
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
+    }).addTo(_ldMap);
+    setTimeout(() => { if (_ldMap) _ldMap.invalidateSize(); }, 60);
+  }
+  await ldRefresh(true);
+  if (_gpLiveCid === cid) _liveInterval = setInterval(() => ldRefresh(false), 30000);
+}
 
-  _liveInterval = setInterval(() => {
-    vehicles.forEach(v => {
-      const d = _gpLiveData[v.id];
-      if (!d || d.status !== 'driving') return;
-      d.trail.push({ x: d.x, y: d.y });
-      if (d.trail.length > 14) d.trail.shift();
-      d.dx += (Math.random()-0.5) * 0.18;
-      d.dy += (Math.random()-0.5) * 0.13;
-      d.dx = Math.max(-1.5, Math.min(1.5, d.dx));
-      d.dy = Math.max(-1.0, Math.min(1.0, d.dy));
-      d.x += d.dx; d.y += d.dy;
-      if (d.x < 18) { d.dx = Math.abs(d.dx); d.x = 18; }
-      if (d.x > 782) { d.dx = -Math.abs(d.dx); d.x = 782; }
-      if (d.y < 18) { d.dy = Math.abs(d.dy); d.y = 18; }
-      if (d.y > 382) { d.dy = -Math.abs(d.dy); d.y = 382; }
-      d.speed = Math.round(Math.max(15, Math.min(130, d.speed + (Math.random()-0.5)*12)));
-      d.fuel = Math.max(0, d.fuel - Math.random() * 0.05);
-    });
-    _renderLiveMarkers(vehicles);
-    _renderLiveList(vehicles);
-  }, 1600);
+async function ldRefresh(manual) {
+  const cid = _gpLiveCid;
+  if (!cid) return;
+  const btn = document.getElementById('ld-refresh-btn');
+  if (btn) btn.classList.add('spin');
+  let res = null;
+  try { res = await api('/api/tracking?company_id=' + encodeURIComponent(cid)); } catch (e) { res = null; }
+  if (btn) btn.classList.remove('spin');
+  if (_gpLiveCid !== cid) return;
+  if (!res || !res.ok) {
+    _ldSetBadge('error');
+    _ldBanner('Livedaten konnten nicht geladen werden. N\u00e4chster Versuch in 30 Sekunden.');
+    if (!_ldData.length) { const el = document.getElementById('ld-vehicle-list'); if (el) el.innerHTML = '<div class="ld-empty">Keine Verbindung zum Server.</div>'; }
+    return;
+  }
+  const json = await res.json();
+  if (_gpLiveCid !== cid) return;
+
+  const byVid = {};
+  (json.vehicles || []).forEach(t => { byVid[t.vehicleId] = t; });
+  _ldData = state.vehicles.filter(v => v.cid === cid).map(v => {
+    const t = byVid[v.id] || null;
+    const p = t && t.position && t.position.lat != null && t.position.lng != null ? t.position : null;
+    return { v, t, p, status: p ? (p.status || 'stopped') : (t ? 'none' : null) };
+  });
+
+  const tracked = _ldData.filter(d => d.t);
+  const withPos = tracked.filter(d => d.p);
+  const failed = tracked.filter(d => d.t.error);
+
+  if (!json.configured) {
+    _ldBanner(isAdmin()
+      ? '<b>Traqcare-API noch nicht verbunden.</b><br>In Railway <code>TRAQCARE_BASE_URL</code>, <code>TRAQCARE_API_KEY</code> und <code>TRAQCARE_CLIENT_ID</code> eintragen.'
+      : 'Live-Tracking wird in K\u00fcrze aktiviert.');
+  } else if (!tracked.length) {
+    _ldBanner(isAdmin()
+      ? 'Noch keinem Fahrzeug ist ein GPS-Tracker zugeordnet.<br>Fahrzeug \u00f6ffnen \u2192 \u201eFahrzeugdaten bearbeiten\u201c \u2192 Tracker-IMEI eintragen.'
+      : 'F\u00fcr diese Flotte sind noch keine GPS-Tracker aktiv.');
+  } else if (!withPos.length && failed.length) {
+    _ldBanner('Traqcare liefert aktuell keine Daten:<br><span style="color:#CC2222">' + escHtml(failed[0].t.error) + '</span>');
+  } else if (!withPos.length) {
+    _ldBanner('Tracker verbunden \u2014 noch keine Position empfangen.');
+  } else {
+    _ldBanner(null);
+  }
+  _ldSetBadge(!json.configured ? 'off' : (withPos.length ? 'live' : (failed.length ? 'error' : 'off')));
+  const up = document.getElementById('ld-updated');
+  if (up) up.textContent = 'Stand ' + new Date(json.updatedAt || Date.now()).toLocaleTimeString('de-DE');
+
+  _ldRenderMarkers();
+  _ldRenderList();
+  if (!_ldFitted && withPos.length) { _ldFitAll(); _ldFitted = true; }
+}
+
+function _ldMarkerHtml(d) {
+  const st = LD_STATUS[d.status] || LD_STATUS.none;
+  const sel = _ldSelected === d.v.id;
+  return (d.status === 'driving' ? '<span class="ld-ring" style="border-color:' + st.c + '"></span>' : '') +
+    '<span class="ld-dot' + (sel ? ' sel' : '') + '" style="background:' + st.c + '"></span>' +
+    '<span class="ld-plate">' + escHtml(d.v.plate || '') + '</span>';
+}
+
+function _ldPopupHtml(d) {
+  const st = LD_STATUS[d.status] || LD_STATUS.none;
+  const p = d.p;
+  const row = (k, v) => '<div class="ld-pop-row"><span>' + k + '</span><span>' + v + '</span></div>';
+  return '<div class="ld-pop">' +
+    '<div class="ld-pop-plate">' + escHtml(d.v.plate || '') + '</div>' +
+    '<div class="ld-pop-model">' + escHtml((d.v.make || '') + ' ' + (d.v.model || '')) + '</div>' +
+    row('Status', '<b style="color:' + st.c + '">' + st.l + '</b>') +
+    row('Geschwindigkeit', Math.round(p.speed || 0) + ' km/h') +
+    (p.ignition != null ? row('Z\u00fcndung', p.ignition ? 'an' : 'aus') : '') +
+    (p.serverTime ? row('Letztes Signal', escHtml(_ldAbs(p.serverTime))) : '') +
+    (p.address ? '<div style="margin-top:6px;color:#555;line-height:1.4">' + escHtml(p.address) + '</div>' : '') +
+    '<a href="https://www.google.com/maps?q=' + p.lat + ',' + p.lng + '" target="_blank" rel="noopener">In Google Maps \u00f6ffnen \u2192</a>' +
+    '</div>';
+}
+
+function _ldRenderMarkers() {
+  if (!_ldMap || !window.L) return;
+  const seen = {};
+  _ldData.forEach(d => {
+    if (!d.p) return;
+    const id = d.v.id;
+    seen[id] = true;
+    const icon = L.divIcon({ className: 'ld-mk-wrap', html: _ldMarkerHtml(d), iconSize: [16, 16], iconAnchor: [8, 8], popupAnchor: [0, -10] });
+    const m = _ldMarkers[id];
+    if (m) {
+      m.setLatLng([d.p.lat, d.p.lng]);
+      m.setIcon(icon);
+      m.setPopupContent(_ldPopupHtml(d));
+      m.setZIndexOffset(_ldSelected === id ? 1000 : 0);
+    } else {
+      const nm = L.marker([d.p.lat, d.p.lng], { icon, riseOnHover: true }).addTo(_ldMap);
+      nm.bindPopup(_ldPopupHtml(d), { maxWidth: 300 });
+      nm.on('click', () => ldSelectVehicle(id, true));
+      _ldMarkers[id] = nm;
+    }
+  });
+  Object.keys(_ldMarkers).forEach(id => {
+    if (!seen[id]) { _ldMap.removeLayer(_ldMarkers[id]); delete _ldMarkers[id]; }
+  });
+}
+
+function _ldRenderList() {
+  const el = document.getElementById('ld-vehicle-list');
+  if (!el) return;
+  if (!_ldData.length) { el.innerHTML = '<div class="ld-empty">Keine Fahrzeuge in dieser Flotte.</div>'; return; }
+  const order = { driving: 0, idle: 1, stopped: 2, offline: 3, none: 4 };
+  const rows = [..._ldData].sort((a, b) =>
+    (a.t ? 0 : 1) - (b.t ? 0 : 1) ||
+    ((order[a.status] ?? 5) - (order[b.status] ?? 5)) ||
+    String(a.v.plate || '').localeCompare(String(b.v.plate || ''))
+  ).map(d => {
+    const veh = '<div class="ld-c-veh"><div class="ld-plate-t">' + escHtml(d.v.plate || '') + '</div><div class="ld-model">' + escHtml((d.v.make || '') + ' ' + (d.v.model || '')) + '</div></div>';
+    if (!d.t) {
+      return '<div class="ld-row muted"><span class="ld-dot-s" style="background:#E4E4E4"></span>' + veh +
+        '<div class="ld-c-status"><span class="ld-pill" style="color:#999;background:#F2F2F2">Kein Tracker</span></div>' +
+        '<div class="ld-c-speed ld-dim">\u2014</div>' +
+        '<div class="ld-c-addr ld-dim">' + (isAdmin() ? 'Tracker-IMEI im Fahrzeug hinterlegen' : '') + '</div><div class="ld-c-time"></div></div>';
+    }
+    const st = LD_STATUS[d.status] || LD_STATUS.none;
+    const p = d.p;
+    const speed = p && d.status === 'driving' ? '<b>' + Math.round(p.speed) + '</b> km/h' : '<span class="ld-dim">\u2014 km/h</span>';
+    const addr = p
+      ? escHtml(p.address || (p.lat.toFixed(5) + ', ' + p.lng.toFixed(5)))
+      : '<span class="ld-dim">' + escHtml(d.t.error || 'Noch keine Position empfangen') + '</span>';
+    const time = p && p.serverTime ? '<span title="' + escHtml(_ldAbs(p.serverTime)) + '">' + _ldRel(p.serverTime) + '</span>' : '';
+    const ign = p && p.ignition != null ? (p.ignition ? '<span class="ld-ign on">Z\u00fcndung an</span>' : '<span class="ld-ign">Z\u00fcndung aus</span>') : '';
+    return '<div class="ld-row' + (_ldSelected === d.v.id ? ' sel' : '') + '" id="ld-row-' + d.v.id + '" onclick="ldSelectVehicle(\'' + d.v.id + '\')">' +
+      '<span class="ld-dot-s" style="background:' + st.c + '"></span>' + veh +
+      '<div class="ld-c-status"><span class="ld-pill" style="color:' + st.c + ';background:' + st.c + '22">' + st.l + '</span></div>' +
+      '<div class="ld-c-speed">' + speed + '</div>' +
+      '<div class="ld-c-addr" title="' + (p && p.address ? escHtml(p.address) : '') + '">' + addr + '</div>' +
+      '<div class="ld-c-time">' + time + (ign ? '<br>' + ign : '') + '</div></div>';
+  });
+  el.innerHTML = '<div class="ld-row head"><span></span><span>Fahrzeug</span><span>Status</span><span>Geschw.</span><span>Standort</span><span>Letztes Signal</span></div>' + rows.join('');
+}
+
+function _ldFitAll() {
+  if (!_ldMap) return;
+  const pts = _ldData.filter(d => d.p).map(d => [d.p.lat, d.p.lng]);
+  if (!pts.length) return;
+  if (pts.length === 1) _ldMap.setView(pts[0], 15);
+  else _ldMap.fitBounds(pts, { padding: [50, 50], maxZoom: 15 });
+}
+
+function _ldUpdateResetBtn() {
+  const b = document.getElementById('ld-reset-btn');
+  if (b) b.classList.toggle('active', Boolean(_ldSelected));
+}
+
+function ldSelectVehicle(vid, fromMap) {
+  const d = _ldData.find(x => x.v.id === vid);
+  if (!d || !d.t) return;
+  if (!fromMap && _ldSelected === vid) { ldResetSelection(); return; }
+  _ldSelected = vid;
+  _ldRenderMarkers();
+  _ldRenderList();
+  _ldUpdateResetBtn();
+  if (d.p && _ldMap && !fromMap) {
+    _ldMap.setView([d.p.lat, d.p.lng], Math.max(_ldMap.getZoom(), 15), { animate: true });
+    const m = _ldMarkers[vid];
+    if (m) m.openPopup();
+  }
+  setTimeout(() => {
+    const rowEl = document.getElementById('ld-row-' + vid);
+    if (rowEl) rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, 60);
+}
+
+function ldResetSelection() {
+  _ldSelected = null;
+  if (_ldMap) _ldMap.closePopup();
+  _ldRenderMarkers();
+  _ldRenderList();
+  _ldUpdateResetBtn();
+  _ldFitAll();
 }
 
 function closeLivedatenModal() {
   if (_liveInterval) { clearInterval(_liveInterval); _liveInterval = null; }
+  if (_ldMap) { try { _ldMap.remove(); } catch (e) {} _ldMap = null; }
+  _ldMarkers = {}; _ldData = []; _ldSelected = null; _gpLiveCid = null;
   document.getElementById('ld-modal-ol')?.remove();
-  _gpLiveData = null; _gpLiveCid = null;
 }
 
-function _buildCityMapSVG() {
-  return '<rect width="800" height="400" fill="#EBECEF"/>' +
-    '<rect x="0" y="0" width="148" height="72" fill="#E2E4E9"/><rect x="162" y="0" width="78" height="72" fill="#E2E4E9"/><rect x="250" y="0" width="90" height="72" fill="#E2E4E9"/><rect x="352" y="0" width="188" height="72" fill="#E2E4E9"/><rect x="552" y="0" width="144" height="72" fill="#E2E4E9"/><rect x="710" y="0" width="90" height="72" fill="#E2E4E9"/>' +
-    '<rect x="0" y="82" width="148" height="80" fill="#E2E4E9"/><rect x="162" y="82" width="78" height="80" fill="#E2E4E9"/><rect x="250" y="82" width="90" height="80" fill="#E2E4E9"/><rect x="352" y="82" width="188" height="80" fill="#E2E4E9"/><rect x="552" y="82" width="144" height="80" fill="#E2E4E9"/><rect x="710" y="82" width="90" height="80" fill="#E2E4E9"/>' +
-    '<rect x="0" y="174" width="148" height="88" fill="#E2E4E9"/><rect x="162" y="174" width="78" height="88" fill="#E2E4E9"/><rect x="250" y="174" width="90" height="88" fill="#E2E4E9"/><rect x="352" y="174" width="188" height="88" fill="#E2E4E9"/><rect x="710" y="174" width="90" height="88" fill="#E2E4E9"/>' +
-    '<rect x="0" y="274" width="148" height="68" fill="#E2E4E9"/><rect x="162" y="274" width="78" height="68" fill="#E2E4E9"/><rect x="250" y="274" width="90" height="68" fill="#E2E4E9"/><rect x="352" y="274" width="188" height="68" fill="#E2E4E9"/><rect x="552" y="274" width="144" height="68" fill="#E2E4E9"/><rect x="710" y="274" width="90" height="68" fill="#E2E4E9"/>' +
-    '<rect x="0" y="354" width="148" height="46" fill="#E2E4E9"/><rect x="162" y="354" width="78" height="46" fill="#E2E4E9"/><rect x="250" y="354" width="90" height="46" fill="#E2E4E9"/><rect x="352" y="354" width="188" height="46" fill="#E2E4E9"/><rect x="552" y="354" width="248" height="46" fill="#E2E4E9"/>' +
-    '<ellipse cx="656" cy="218" rx="72" ry="50" fill="#C2D8BA"/><ellipse cx="656" cy="218" rx="52" ry="34" fill="#B3C9AC"/><circle cx="638" cy="210" r="9" fill="#A3BA9C" opacity=".8"/><circle cx="662" cy="206" r="11" fill="#A3BA9C" opacity=".8"/><circle cx="669" cy="229" r="7" fill="#A3BA9C" opacity=".8"/><text x="656" y="256" text-anchor="middle" font-size="7.5" fill="#6A9660" font-family="Inter,sans-serif" font-style="italic">Stadtpark</text>' +
-    '<ellipse cx="76" cy="200" rx="32" ry="21" fill="#C2D8BA" opacity=".65"/>' +
-    '<rect x="0" y="72" width="800" height="10" fill="#F5F6F8"/><rect x="0" y="162" width="800" height="12" fill="#F5F6F8"/><rect x="0" y="262" width="800" height="12" fill="#F5F6F8"/><rect x="0" y="342" width="800" height="12" fill="#F5F6F8"/>' +
-    '<rect x="148" y="0" width="14" height="400" fill="#F5F6F8"/><rect x="340" y="0" width="12" height="400" fill="#F5F6F8"/><rect x="540" y="0" width="12" height="400" fill="#F5F6F8"/><rect x="700" y="0" width="10" height="400" fill="#F5F6F8"/>' +
-    '<rect x="0" y="118" width="800" height="7" fill="#ECEEF1"/><rect x="240" y="0" width="8" height="400" fill="#ECEEF1"/><rect x="442" y="0" width="8" height="400" fill="#ECEEF1"/><rect x="614" y="0" width="8" height="400" fill="#ECEEF1"/>' +
-    '<line x1="0" y1="77" x2="800" y2="77" stroke="#DCDEE3" stroke-width=".7" stroke-dasharray="13,9"/><line x1="0" y1="168" x2="800" y2="168" stroke="#DCDEE3" stroke-width=".7" stroke-dasharray="13,9"/><line x1="0" y1="268" x2="800" y2="268" stroke="#DCDEE3" stroke-width=".7" stroke-dasharray="13,9"/><line x1="155" y1="0" x2="155" y2="400" stroke="#DCDEE3" stroke-width=".7" stroke-dasharray="13,9"/><line x1="346" y1="0" x2="346" y2="400" stroke="#DCDEE3" stroke-width=".7" stroke-dasharray="13,9"/><line x1="546" y1="0" x2="546" y2="400" stroke="#DCDEE3" stroke-width=".7" stroke-dasharray="13,9"/>' +
-    '<circle cx="346" cy="168" r="14" fill="#ECEEF1" stroke="#DCDEE3" stroke-width="1"/><circle cx="346" cy="168" r="7" fill="#EBECEF"/>' +
-    '<path d="M 0,338 Q 140,392 290,378 Q 440,362 550,368 Q 650,372 755,340 Q 780,330 800,322" stroke="#F5F6F8" stroke-width="9" fill="none"/><path d="M 0,338 Q 140,392 290,378 Q 440,362 550,368 Q 650,372 755,340 Q 780,330 800,322" stroke="#DCDEE3" stroke-width=".7" fill="none" stroke-dasharray="13,9"/>';
-}
-
-function _ldStatusColor(s) {
-  return ({driving:'#22a849',idle:'#E8A800',pause:'#E8A800',problem:'#CC2222',offline:'#AAAAAA'})[s]||'#AAAAAA';
-}
-function _ldStatusLabel(s) {
-  return ({driving:'F\xe4hrt',idle:'Steht',pause:'Pause',problem:'Problem',offline:'Offline'})[s]||s;
-}
-
-function _renderLiveMarkers(vehicles) {
-  const rG = document.getElementById('ld-routes');
-  const mG = document.getElementById('ld-markers');
-  if (!rG || !mG || !_gpLiveData) return;
-
-  const selVid = Object.keys(_gpLiveData).find(id => _gpLiveData[id].selected);
-  const displayVehicles = selVid ? vehicles.filter(v => v.id === selVid) : vehicles;
-
-  const svg = document.getElementById('ld-map-svg');
-  if (svg) {
-    if (selVid && _gpLiveData[selVid]) {
-      const sd = _gpLiveData[selVid];
-      const vw = 280, vh = 200;
-      const vx = Math.max(0, Math.min(520, sd.x - vw / 2));
-      const vy = Math.max(0, Math.min(200, sd.y - vh / 2));
-      svg.setAttribute('viewBox', vx.toFixed(0) + ' ' + vy.toFixed(0) + ' ' + vw + ' ' + vh);
-    } else {
-      svg.setAttribute('viewBox', '0 0 800 400');
-    }
-  }
-
-  const btn = document.getElementById('ld-reset-btn');
-  if (btn) {
-    if (selVid) {
-      btn.style.background = '#C9A84C';
-      btn.style.color = '#FFF';
-      btn.style.borderColor = '#B8963C';
-      btn.style.opacity = '1';
-    } else {
-      btn.style.background = 'rgba(255,255,255,.88)';
-      btn.style.color = '#777';
-      btn.style.borderColor = '#D8D8D8';
-      btn.style.opacity = '0.55';
-    }
-  }
-
-  let rSvg = '', mSvg = '';
-  displayVehicles.forEach(v => {
-    const d = _gpLiveData[v.id];
-    if (!d) return;
-    const col = _ldStatusColor(d.status);
-    const sel = d.selected;
-    const sp = v.plate.replace(/\s+/g,'').slice(0,10);
-    const lw = sp.length * 5.8 + 9;
-    if (d.status === 'driving' && d.trail.length > 1) {
-      const pts = d.trail.map((p,i) => (i===0?'M':'L')+p.x.toFixed(1)+','+p.y.toFixed(1)).join(' ')+'L'+d.x.toFixed(1)+','+d.y.toFixed(1);
-      rSvg += '<path d="'+pts+'" stroke="'+col+'" stroke-width="'+(sel?2.5:1.5)+'" fill="none" stroke-dasharray="5,4" opacity="'+(sel?'0.85':'0.5')+'"/>';
-    }
-    if (d.status === 'driving') {
-      mSvg += '<circle cx="'+d.x.toFixed(1)+'" cy="'+d.y.toFixed(1)+'" r="7" fill="none" stroke="'+col+'" stroke-width="1.2" opacity="0.45"><animate attributeName="r" values="7;14;7" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.45;0;0.45" dur="2s" repeatCount="indefinite"/></circle>';
-    }
-    if (sel) {
-      mSvg += '<circle cx="'+d.x.toFixed(1)+'" cy="'+d.y.toFixed(1)+'" r="18" fill="'+col+'" opacity="0.15" stroke="'+col+'" stroke-width="2"/>';
-    }
-    const mr = sel ? 10 : 7;
-    mSvg += '<circle cx="'+d.x.toFixed(1)+'" cy="'+d.y.toFixed(1)+'" r="'+mr+'" fill="'+col+'" stroke="#FFF" stroke-width="2" style="cursor:pointer" onclick="ldSelectVehicle(\''+v.id+'\')"/>';
-    const lx = (d.x + 10).toFixed(1), ly = (d.y - 8).toFixed(1), lyt = (d.y + 3.5).toFixed(1), ltx = (d.x + 14).toFixed(1);
-    mSvg += '<rect x="'+lx+'" y="'+ly+'" width="'+lw+'" height="13" rx="3" fill="rgba(0,0,0,0.72)" style="cursor:pointer" onclick="ldSelectVehicle(\''+v.id+'\')"/>';
-    mSvg += '<text x="'+ltx+'" y="'+lyt+'" font-size="7.5" fill="#FFF" font-family="\'JetBrains Mono\',monospace" font-weight="600" style="cursor:pointer" onclick="ldSelectVehicle(\''+v.id+'\')">'+sp+'</text>';
-  });
-  rG.innerHTML = rSvg;
-  mG.innerHTML = mSvg;
-}
-
-function _renderLiveList(vehicles) {
-  const el = document.getElementById('ld-vehicle-list');
-  if (!el || !_gpLiveData) return;
-  const rows = vehicles.map(v => {
-    const d = _gpLiveData[v.id];
-    if (!d) return '';
-    const col = _ldStatusColor(d.status);
-    const lbl = _ldStatusLabel(d.status);
-    const isElec = v.fuel === 'Elektro';
-    const fp = Math.round(d.fuel);
-    const fc = fp > 40 ? '#22a849' : fp > 20 ? '#E8A800' : '#CC2222';
-    const fi = isElec ? '🔋' : '⛽';
-    const od = [];
-    if (d.doors.fahrer)    od.push('Fahrert\xfcr');
-    if (d.doors.beifahrer) od.push('Beifahrert\xfcr');
-    if (d.doors.heck)      od.push('Heckt\xfcr');
-    if (d.doors.schiebe)   od.push('Schiebet\xfcr');
-    const doorHtml = od.length
-      ? '<span style="color:#CC2222;font-weight:500">🚪 '+od.join(', ')+' offen</span>'
-      : '<span style="color:#2A7A4A">🚪 Alle T\xfcren geschlossen</span>';
-    const ignHtml = d.ignition
-      ? '<span style="color:#22a849;font-weight:500">🔑 Z\xfcndung an</span>'
-      : '<span style="color:#AAAAAA">🔑 Z\xfcndung aus</span>';
-    const sel = d.selected;
-    const bg = sel ? '#FFFBF0' : '';
-    const bl = sel ? '4px solid #C9A84C' : '3px solid transparent';
-    const dotSz = sel ? '12px' : '9px';
-    const dotShadow = sel ? '0 0 9px '+col+'70' : '0 0 5px '+col+'20';
-    const fuelBarH = sel ? '7' : '5';
-    const fuelPct = '<span style="font-weight:700;color:'+fc+';font-size:'+(sel?'15px':'11px')+'">'+fp+'%</span>';
-    const speedHtml = d.status==='driving'
-      ? '<span style="font-weight:700;color:#1A1A1A;font-size:'+(sel?'18px':'14px')+'">'+d.speed+'</span> <span style="font-size:10px;color:#888">km/h</span>'
-      : '<span style="color:#CCCCCC">&#8212; km/h</span>';
-    const badgePad = sel ? '4px 13px' : '2px 9px';
-    const badgeFz = sel ? '12px' : '11px';
-    return '<div id="ld-row-'+v.id+'" onclick="ldSelectVehicle(\''+v.id+'\')" style="display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:0.5px solid #F0F0F0;cursor:pointer;background:'+bg+';border-left:'+bl+';transition:background .15s" onmouseenter="this.style.background=\'#F8F8F8\'" onmouseleave="this.style.background=\''+bg+'\'">' +
-      '<span style="width:'+dotSz+';height:'+dotSz+';border-radius:50%;background:'+col+';flex-shrink:0;box-shadow:'+dotShadow+'"></span>' +
-      '<div style="flex:0 0 170px;min-width:0"><div style="font-size:12px;font-weight:600;color:#1A1A1A;font-family:var(--font-mono)">'+v.plate+'</div><div style="font-size:10px;color:#888;margin-top:1px">'+v.make+' '+v.model+'</div></div>' +
-      '<div style="flex:0 0 80px"><span style="font-size:'+badgeFz+';font-weight:600;color:'+col+';background:'+col+'22;border-radius:20px;padding:'+badgePad+'">'+lbl+'</span></div>' +
-      '<div style="flex:0 0 140px"><div style="display:flex;align-items:center;gap:5px;font-size:11px;color:#555">'+fi+' '+fuelPct+'</div><div style="margin-top:3px;height:'+fuelBarH+'px;background:#EBEBEB;border-radius:3px;width:110px;overflow:hidden"><div style="height:'+fuelBarH+'px;background:'+fc+';border-radius:3px;width:'+fp+'%;transition:width .9s ease"></div></div></div>' +
-      '<div style="flex:0 0 80px;font-size:11px;color:#555">'+speedHtml+'</div>' +
-      '<div style="flex:1;min-width:0;font-size:10px;display:flex;gap:14px;align-items:center;flex-wrap:wrap">'+doorHtml+ignHtml+'</div>' +
-    '</div>';
-  });
-  el.innerHTML = '<div style="display:flex;align-items:center;padding:6px 16px;background:#F8F8F8;border-bottom:1px solid #E8E8E8;font-size:10px;font-weight:600;color:#999;text-transform:uppercase;letter-spacing:.06em;gap:10px;position:sticky;top:0;z-index:1">' +
-    '<span style="width:9px;flex-shrink:0"></span>' +
-    '<span style="flex:0 0 170px">Kennzeichen / Modell</span>' +
-    '<span style="flex:0 0 80px">Status</span>' +
-    '<span style="flex:0 0 140px">Tank / Ladestand</span>' +
-    '<span style="flex:0 0 80px">Geschw.</span>' +
-    '<span style="flex:1">T\xfcren &amp; Z\xfcndung</span>' +
-  '</div>' + rows.join('');
-}
-
-function ldSelectVehicle(vid) {
-  if (!_gpLiveData || !_gpLiveCid) return;
-  const vehicles = state.vehicles.filter(v => v.cid === _gpLiveCid);
-  const wasSelected = _gpLiveData[vid] && _gpLiveData[vid].selected;
-  Object.keys(_gpLiveData).forEach(id => { _gpLiveData[id].selected = false; });
-  if (_gpLiveData[vid]) _gpLiveData[vid].selected = !wasSelected;
-  _renderLiveMarkers(vehicles);
-  _renderLiveList(vehicles);
-  if (!wasSelected) {
-    setTimeout(() => {
-      const rowEl = document.getElementById('ld-row-' + vid);
-      if (rowEl) rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 60);
-  }
-}
-function ldResetSelection() {
-  if (!_gpLiveData || !_gpLiveCid) return;
-  const vehicles = state.vehicles.filter(v => v.cid === _gpLiveCid);
-  Object.keys(_gpLiveData).forEach(id => { _gpLiveData[id].selected = false; });
-  _renderLiveMarkers(vehicles);
-  _renderLiveList(vehicles);
-}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('ld-modal-ol')) closeLivedatenModal();
+});
 
 
 function openFahrtenbuchModal(cid){}

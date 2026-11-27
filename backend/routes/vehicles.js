@@ -11,6 +11,29 @@ function dateStr(d) {
   return null;
 }
 
+// GPS-Tracker (Traqcare): Spalte tracker_imei wird beim Start angelegt (server.js).
+// Fallback: falls die Spalte noch fehlt, laufen Speichern/Bearbeiten trotzdem.
+let _trackerColPromise = null;
+function hasTrackerCol() {
+  if (!_trackerColPromise) {
+    _trackerColPromise = db.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_name='vehicles' AND column_name='tracker_imei'"
+    ).then(r => {
+      if (!r.rows.length) _trackerColPromise = null;
+      return r.rows.length > 0;
+    }).catch(() => { _trackerColPromise = null; return false; });
+  }
+  return _trackerColPromise;
+}
+
+function normalizeImei(v) {
+  if (v === null || v === undefined) return null;
+  const s = String(v).replace(/\s+/g, '');
+  if (!s) return null;
+  if (!/^\d{8,20}$/.test(s)) return undefined; // ungueltig
+  return s;
+}
+
 // Hilfsfunktion: DB-Row in Frontend-Format umwandeln
 function mapVehicle(row) {
   return {
@@ -50,6 +73,7 @@ function mapVehicle(row) {
     leasing_km_rest: row.leasing_km_rest,
     gruppe: row.gruppe || 'Ohne Zuordnung',
     fahrerId: row.driver_id || null,
+    trackerImei: row.tracker_imei || null,
     created_at: row.created_at,
   };
 }
@@ -129,7 +153,15 @@ router.post('/', requireAuth, async (req, res) => {
         detailing_date || null, leasing_km_rest || null, driver_id || null,
       ]
     );
-    res.status(201).json(mapVehicle(result.rows[0]));
+    let row = result.rows[0];
+    if (req.user.role === 'admin' && Object.prototype.hasOwnProperty.call(req.body, 'tracker_imei')) {
+      const imei = normalizeImei(req.body.tracker_imei);
+      if (imei && await hasTrackerCol()) {
+        const upd = await db.query('UPDATE vehicles SET tracker_imei=$1 WHERE id=$2 RETURNING *', [imei, row.id]);
+        row = upd.rows[0];
+      }
+    }
+    res.status(201).json(mapVehicle(row));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Datenbankfehler' });
@@ -149,10 +181,19 @@ router.put('/:id', requireAuth, async (req, res) => {
 
   try {
     // Prüfe ob Fahrzeug existiert und Kunden nur ihre eigenen bearbeiten
-    const check = await db.query('SELECT company_id FROM vehicles WHERE id = $1', [req.params.id]);
+    const check = await db.query('SELECT * FROM vehicles WHERE id = $1', [req.params.id]);
     if (!check.rows.length) return res.status(404).json({ error: 'Nicht gefunden' });
     if (req.user.role === 'kunde' && check.rows[0].company_id !== req.user.company_id) {
       return res.status(403).json({ error: 'Zugriff verweigert' });
+    }
+
+    // Tracker-IMEI nur durch Admin aenderbar; fehlt das Feld im Body, bleibt der alte Wert
+    const trackerCol = await hasTrackerCol();
+    let trackerImei = check.rows[0].tracker_imei || null;
+    if (req.user.role === 'admin' && Object.prototype.hasOwnProperty.call(req.body, 'tracker_imei')) {
+      const imei = normalizeImei(req.body.tracker_imei);
+      if (imei === undefined) return res.status(400).json({ error: 'Ungültige Tracker-IMEI (nur Ziffern)' });
+      trackerImei = imei;
     }
 
     const result = await db.query(
@@ -162,7 +203,7 @@ router.put('/:id', requireAuth, async (req, res) => {
         service_date=$11, service_interval=$12, service_last_km=$13,
         tuev_date=$14, tires_date=$15, tires_type=$16,
         tire_size_fl=$17, tire_size_fr=$18, tire_size_rl=$19, tire_size_rr=$20,
-        detailing_date=$21, leasing_km_rest=$22, gruppe=$23, driver_id=$24
+        detailing_date=$21, leasing_km_rest=$22, gruppe=$23, driver_id=$24${trackerCol ? ', tracker_imei=$26' : ''}
        WHERE id=$25 RETURNING *`,
       [
         make, model, plate, year || null, km || 0,
@@ -173,6 +214,7 @@ router.put('/:id', requireAuth, async (req, res) => {
         tire_size_fl || null, tire_size_fr || null, tire_size_rl || null, tire_size_rr || null,
         detailing_date || null, leasing_km_rest || null, gruppe || 'Ohne Zuordnung', driver_id || null,
         req.params.id,
+        ...(trackerCol ? [trackerImei] : []),
       ]
     );
     res.json(mapVehicle(result.rows[0]));

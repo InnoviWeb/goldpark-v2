@@ -140,3 +140,6 @@ CREATE TABLE IF NOT EXISTS drivers (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
+
+-- GPS-Tracker (Traqcare)
+ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS tracker_imei TEXT;

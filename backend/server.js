@@ -30,6 +30,7 @@ app.use('/api/leasing', require('./routes/leasing'));
 app.use('/api/blocked-slots', require('./routes/blockedSlots'));
 app.use('/api/drivers', require('./routes/drivers'));
 app.use('/api/cron', require('./routes/cron'));
+app.use('/api/tracking', require('./routes/tracking'));
 
 // --- Frontend statisch ausliefern ---
 const frontendPath = path.join(__dirname, '..', 'frontend');
@@ -40,6 +41,11 @@ app.get('*', (req, res) => {
 
 // --- Health Check ---
 app.get('/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
+
+// --- DB-Migration: GPS-Tracker Spalte (idempotent) ---
+require('./db').query('ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS tracker_imei TEXT')
+  .then(() => console.log('Migration ok: vehicles.tracker_imei'))
+  .catch((e) => console.error('Migration tracker_imei fehlgeschlagen:', e.message));
 
 // --- Start ---
 const PORT = process.env.PORT || 3000;
