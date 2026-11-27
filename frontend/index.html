@@ -669,9 +669,9 @@ async function loadAllData(role, cid) {
   state.insurances=[];state.leasings=[];state.trips=[];state.calendar=[];state.blockedSlots=[];state.drivers=[];
 
   const compRes = await api('/api/companies');
-  if (!compRes || !compRes.ok) return;
+  if (!compRes || !compRes.ok) { isLoading = false; return; }
   state.companies = await compRes.json();
-  if (!state.companies.length) return;
+  if (!state.companies.length) { isLoading = false; return; }
 
   const cids = (role === 'kunde' && cid) ? [cid] : state.companies.map(c => c.id);
 
@@ -3336,6 +3336,7 @@ function _ldInjectStyle() {
 @keyframes ldSpin{to{transform:rotate(360deg)}}
 .ld-mapwrap{flex:0 0 58%;position:relative;border-bottom:2px solid #E0E0E0;background:#EBECEF}
 #ld-map{position:absolute;inset:0}
+#ld-map .leaflet-tile-pane{filter:saturate(.45) brightness(1.04)}
 .ld-ov{position:absolute;z-index:1001;background:rgba(255,255,255,.94);border:1px solid #D8D8D8;border-radius:7px;box-shadow:0 1px 4px rgba(0,0,0,.1);font-family:var(--font-sans)}
 .ld-legend{bottom:10px;left:12px;padding:6px 12px;display:flex;gap:12px;font-size:10px;color:#444;flex-wrap:wrap}
 .ld-legend span{display:flex;align-items:center;gap:5px}
@@ -3458,10 +3459,9 @@ async function openLivedatenModal(cid) {
   if (window.L) {
     _ldMap = L.map('ld-map', { zoomControl: false }).setView([50.05, 8.55], 10);
     L.control.zoom({ position: 'bottomright' }).addTo(_ldMap);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      subdomains: 'abcd',
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
     }).addTo(_ldMap);
     setTimeout(() => { if (_ldMap) _ldMap.invalidateSize(); }, 60);
   }
@@ -3479,8 +3479,14 @@ async function ldRefresh(manual) {
   if (btn) btn.classList.remove('spin');
   if (_gpLiveCid !== cid) return;
   if (!res || !res.ok) {
+    let detail = '';
+    if (res) {
+      try { const j = await res.json(); detail = j.detail || j.error || ''; } catch (e) {}
+      detail = 'HTTP ' + res.status + (detail ? ' \u2014 ' + detail : '');
+    }
     _ldSetBadge('error');
-    _ldBanner('Livedaten konnten nicht geladen werden. N\u00e4chster Versuch in 30 Sekunden.');
+    _ldBanner('Livedaten konnten nicht geladen werden. N\u00e4chster Versuch in 30 Sekunden.' +
+      (isAdmin() && detail ? '<br><span style="color:#CC2222;font-size:12px">' + escHtml(detail) + '</span>' : ''));
     if (!_ldData.length) { const el = document.getElementById('ld-vehicle-list'); if (el) el.innerHTML = '<div class="ld-empty">Keine Verbindung zum Server.</div>'; }
     return;
   }

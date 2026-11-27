@@ -12,19 +12,36 @@ router.get('/status', requireAuth, (req, res) => {
 
 // GET /api/tracking?company_id=
 // Kunde: nur eigene Firma. Admin: Firma aus Query oder alle.
+async function ensureTrackerColumn() {
+  await db.query('ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS tracker_imei TEXT');
+}
+
+async function queryTracked(sql, params) {
+  try {
+    return await db.query(sql, params);
+  } catch (err) {
+    // Spalte fehlt (Migration beim Start fehlgeschlagen) -> anlegen und einmal wiederholen
+    if (err.code === '42703') {
+      await ensureTrackerColumn();
+      return db.query(sql, params);
+    }
+    throw err;
+  }
+}
+
 router.get('/', requireAuth, enforceCompanyAccess, async (req, res) => {
   try {
     const { company_id } = req.query;
     let result;
     if (company_id) {
-      result = await db.query(
+      result = await queryTracked(
         `SELECT id, company_id, make, model, plate, tracker_imei FROM vehicles
          WHERE company_id = $1 AND tracker_imei IS NOT NULL AND tracker_imei <> ''
          ORDER BY plate`,
         [company_id]
       );
     } else if (req.user.role === 'admin') {
-      result = await db.query(
+      result = await queryTracked(
         `SELECT id, company_id, make, model, plate, tracker_imei FROM vehicles
          WHERE tracker_imei IS NOT NULL AND tracker_imei <> '' ORDER BY plate`
       );
@@ -58,8 +75,11 @@ router.get('/', requireAuth, enforceCompanyAccess, async (req, res) => {
       }),
     });
   } catch (err) {
-    console.error('Tracking Fehler:', err.message);
-    res.status(500).json({ error: 'Tracking-Daten konnten nicht geladen werden' });
+    console.error('Tracking Fehler:', err.code || '', err.message);
+    res.status(500).json({
+      error: 'Tracking-Daten konnten nicht geladen werden',
+      detail: req.user.role === 'admin' ? `${err.code ? err.code + ' ' : ''}${err.message}` : undefined,
+    });
   }
 });
 

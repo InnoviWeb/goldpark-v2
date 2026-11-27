@@ -5,6 +5,7 @@ const path = require('path');
 const { apiLimiter } = require('./middleware/rateLimit');
 
 const app = express();
+app.set('trust proxy', 1); // Railway-Proxy: echte Client-IP fuer Rate-Limit
 
 // --- Middleware ---
 app.use(cors({
